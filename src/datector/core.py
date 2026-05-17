@@ -1,65 +1,80 @@
 import re
-from datetime import datetime
-from typing import Iterable
+
+from .months import (
+    build_month_lookup,
+    build_month_pattern,
+)
+
+from .validation import is_valid_date
+
+
+DATE_PATTERN = re.compile(
+    r"\b(\d{1,4})[\W_]+(\d{1,2})[\W_]+(\d{1,4})\b"
+)
+
+WORD_PATTERN = re.compile(
+    r"\b[^\W\d_]+\b",
+    re.UNICODE,
+)
 
 
 class Datector:
-    DATE_PATTERN = re.compile(
-        r"\b(\d{1,4})[^A-Za-z0-9]+(\d{1,2})[^A-Za-z0-9]+(\d{1,4})\b"
-    )
+    def __init__(
+        self,
+        locale: str | None = None,
+    ):
+        self.locale = locale
 
-    def find_dates(self, text: str) -> list[str]:
+        self.month_lookup = build_month_lookup(
+            locale=self.locale,
+        )
+
+        self.month_pattern = (
+            build_month_pattern(
+                self.month_lookup
+            )
+        )
+
+    def find_dates(
+        self,
+        text: str,
+    ) -> list[str]:
         matches = []
 
-        for match in self.DATE_PATTERN.finditer(text):
-            v1, v2, v3 = map(int, match.groups())
+        for match in DATE_PATTERN.finditer(text):
+            v1 = int(match.group(1))
+            v2 = int(match.group(2))
+            v3 = int(match.group(3))
 
-            if self._is_valid_date(v1, v2, v3):
-                matches.append(match.group(0))
+            if is_valid_date(v1, v2, v3):
+                matches.append(
+                    match.group(0)
+                )
+
+        if self.month_pattern:
+            matches.extend(
+                match.group(0)
+                for match in self.month_pattern.finditer(text)
+            )
 
         return matches
 
-    def _possible_formats(
+    def find_months(
         self,
-        v1: int,
-        v2: int,
-        v3: int,
-    ) -> Iterable[tuple[int, int, int]]:
-        if v1 > 31:
-            yield (v1, v2, v3)
-            return
+        text: str,
+    ) -> list[str]:
+        if not self.month_lookup:
+            return []
 
-        if v3 > 31:
-            yield (v3, v2, v1)
-            yield (v3, v1, v2)
-            return
+        matches = []
 
-        yield (v3, v2, v1)  # DD/MM/YYYY
-        yield (v3, v1, v2)  # MM/DD/YYYY
-        yield (v1, v2, v3)  # YYYY/MM/DD
+        for match in WORD_PATTERN.finditer(text):
+            token = match.group(0)
 
-    def _is_valid_calendar_date(
-        self,
-        year: int,
-        month: int,
-        day: int,
-    ) -> bool:
-        if not (1 <= month <= 12):
-            return False
+            if (
+                token.lower()
+                in self.month_lookup
+            ):
+                matches.append(token)
 
-        if not (1 <= day <= 31):
-            return False
-
-        try:
-            datetime(year=year, month=month, day=day)
-            return True
-
-        except ValueError:
-            return False
-
-    def _is_valid_date(self, v1: int, v2: int, v3: int) -> bool:
-        for year, month, day in self._possible_formats(v1, v2, v3):
-            if self._is_valid_calendar_date(year, month, day):
-                return True
-
-        return False
+        return matches
